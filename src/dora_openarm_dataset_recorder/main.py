@@ -225,6 +225,23 @@ class FrequencyDetector:
                 return self.detect(next_input)
 
 
+def _append_arm_telemetry(episode, side, timestamp, value):
+    action = value.field("action_qpos")
+    observation = pa.StructArray.from_arrays(
+        [
+            value.field("observation_qpos"),
+            value.field("observation_qvel"),
+            value.field("observation_qtorque"),
+        ],
+        names=["qpos", "qvel", "qtorque"],
+    )
+
+    getattr(episode, f"{side}_actions").append(action)
+    getattr(episode, f"{side}_action_timestamps").append(timestamp)
+    getattr(episode, f"{side}_observations").append(observation)
+    getattr(episode, f"{side}_observation_timestamps").append(timestamp)
+
+
 def _collect_dynamic_metadata(metadata, args, node):
     metadata["operation_type"] = args.operation_type
     if args.operation_type == "teleop":
@@ -256,6 +273,10 @@ def _collect_dynamic_metadata(metadata, args, node):
         if name.startswith("arm_"):
             # arm_right_action -> right, action
             side, type = name.split("_")[1:3]
+            if type == "telemetry":
+                metadata["frequencies"]["action"]["arms"][side] = frequency
+                metadata["frequencies"]["obs"]["arms"][side] = frequency
+                continue
             if type == "observation":
                 type = "obs"
             metadata["frequencies"][type]["arms"][side] = frequency
@@ -354,6 +375,10 @@ def main():
             timestamp = math.ceil(timestamp.timestamp() * 1_000_000_000)
         if event_id.startswith("arm_"):
             value = event["value"]
+            if event_id.endswith("_telemetry"):
+                side = event_id.split("_")[1]
+                _append_arm_telemetry(episode, side, timestamp, value)
+                continue
             if isinstance(value, pa.StructArray) and "new_position" in value.type.names:
                 value = value.field("new_position")
 
